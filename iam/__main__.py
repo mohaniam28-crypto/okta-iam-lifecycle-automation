@@ -2,14 +2,16 @@ import argparse
 import json
 import os
 import sys
-import time
+from pathlib import Path
+from datetime import datetime, timezone
+from .verification import poll, cycle
 from .client import Client
 from .jml import JML
 from .salesforce import user_state
 
 def main():
     p = argparse.ArgumentParser(description="Okta Salesforce lifecycle lab. Writes default to dry run.")
-    p.add_argument("action", choices=["inspect", "join", "move", "leave", "verify", "events"])
+    p.add_argument("action", choices=["inspect", "join", "move", "leave", "verify", "events", "activate", "wait", "cycle"])
     p.add_argument("--login", required=True)
     p.add_argument("--apply", action="store_true")
     p.add_argument("--first-name", default="Lab")
@@ -21,9 +23,11 @@ def main():
     p.add_argument("--since")
     p.add_argument("--until")
     p.add_argument("--timeout", type=int, default=120)
+    p.add_argument("--reactivate", action="store_true")
+    p.add_argument("--report", action="store_true", help="Write sanitized JSON under evidence/")
     a = p.parse_args()
     env = os.environ
-    if a.action in ("join", "move", "leave") and not a.apply:
+    if a.action in ("join", "move", "leave", "activate", "cycle") and not a.apply:
         print(json.dumps({"dry_run": True, "action": a.action, "department": a.department}))
         return 0
     if a.action == "join" and not a.email:
@@ -34,7 +38,9 @@ def main():
     auth = "Bearer " + access if access else "SSWS " + env.get("OKTA_API_TOKEN", "")
     api = Client(env["OKTA_ORG"], auth)
     jml = JML(api, env["SALESFORCE_APP_ID"], env["SALES_GROUP_ID"], env.get("LAB_TEST_LOGIN", ""))
-    if a.action == "join":
+    if a.action == "activate":
+        result = jml.activate(a.login, a.apply, a.reactivate)
+    elif a.action == "join":
         result = jml.join(a.login, a.first_name, a.last_name, a.email, a.apply)
     elif a.action == "move":
         result = jml.move(a.login, a.department, a.apply)
@@ -47,31 +53,38 @@ def main():
     elif a.action == "inspect":
         result = jml.inspect(a.login)
     else:
-        if not a.expected or not a.sf_username:
-            p.error("verify requires --expected and --sf-username")
-        if not 1 <= a.timeout <= 600:
-            p.error("timeout must be 1–600 seconds")
-        sf = Client(env["SF_INSTANCE_URL"], "Bearer " + env["SF_ACCESS_TOKEN"])
-        deadline = time.monotonic() + a.timeout
-        while True:
-            state = jml.inspect(a.login)
-            downstream = user_state(sf, env["SF_API_VERSION"], a.sf_username)
-            sales = a.expected == "sales"
-            leaver = a.expected == "leaver"
-            checks = {
-                "okta_status": state["status"] == ("DEPROVISIONED" if leaver else "ACTIVE"),
-                "department": leaver or state["department"] == ("Sales" if sales else "Engineering"),
-                "sales_group": leaver or state["sales_group"] == sales,
-                "app_assignment": state["salesforce_assigned"] == sales,
-                "salesforce_account": downstream["exists"] and downstream.get("active") == sales,
-                "least_privilege_profile": not sales or downstream.get("profile") == env.get("SF_EXPECTED_PROFILE", "Standard User"),
-                "group_managed_assignment": not sales or state.get("application_scope") == "GROUP"
-            }
-            result = {"expected": a.expected, "checks": checks, "okta": state, "salesforce": downstream}
-            if all(checks.values()) or time.monotonic() >= deadline:
-                print(json.dumps(result, indent=2))
-                return 0 if all(checks.values()) else 1
-            time.sleep(5)
+        if a.action != "cycle" and not a.expected:
+            p.error("wait/verify requires --expected")
+        if not 1 <= a.timeout <= 1800:
+            p.error("timeout must be 1–1800 seconds")
+        downstream = None
+        if a.action in ("verify", "cycle"):
+            if not a.sf_username:
+                p.error("verify/cycle requires --sf-username")
+            sf = Client(env["SF_INSTANCE_URL"], "Bearer " + env["SF_ACCESS_TOKEN"])
+            downstream = lambda: user_state(sf, env["SF_API_VERSION"], a.sf_username, include_id=True)
+        if a.action == "cycle":
+            started = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            result = cycle(jml, a.login, downstream, a.timeout,
+                           env.get("SF_EXPECTED_PROFILE", "Standard User"),
+                           progress=lambda r: print(f'{r["step"]}: {"PASS" if r["passed"] else "FAIL"}', file=sys.stderr))
+            ended = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            try:
+                result["audit_events"] = list(jml.events(a.login, started, ended))
+                result["audit_collection"] = "collected; recent events may arrive later"
+            except (ValueError, RuntimeError, KeyError):
+                result["audit_collection"] = "unavailable; run events separately"
+        else:
+            result, _ = poll(jml, a.login, a.expected, downstream,
+                             env.get("SF_EXPECTED_PROFILE", "Standard User"), a.timeout)
+        if a.report:
+            folder = Path("evidence")
+            folder.mkdir(exist_ok=True)
+            path = folder / (a.action + "-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".json")
+            path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+            print(f"Report: {path}", file=sys.stderr)
+        print(json.dumps(result, indent=2))
+        return 0 if result["passed"] else 1
     print(json.dumps(result, indent=2))
     return 0
 

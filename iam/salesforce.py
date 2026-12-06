@@ -1,7 +1,7 @@
 """Independent downstream check; never writes to Salesforce."""
 import re
 
-def user_state(api, version, username):
+def user_state(api, version, username, include_id=False):
     if not re.fullmatch(r"v\d+\.\d+", version):
         raise ValueError("Invalid Salesforce API version")
     if not re.fullmatch(r"[A-Za-z0-9_.+@-]{1,120}", username):
@@ -14,5 +14,8 @@ def user_state(api, version, username):
     if not rows:
         return {"exists": False}
     row = rows[0]
-    return {"exists": True, "active": row["IsActive"], "profile": (row.get("Profile") or {}).get("Name"),
+    state = {"exists": True, "active": row["IsActive"], "profile": (row.get("Profile") or {}).get("Name"),
             "department": row.get("Department")}
+    if include_id:
+        state["_id"] = row["Id"]
+    return state

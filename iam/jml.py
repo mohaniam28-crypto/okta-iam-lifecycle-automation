@@ -14,7 +14,7 @@ class JML:
     def user(self, login):
         return self.api.request("GET", f"/api/v1/users/{segment(login)}")[0]
 
-    def inspect(self, login):
+    def inspect(self, login, include_link=False):
         user = self.user(login)
         uid = segment(user["id"])
         groups = list(self.api.pages(f"/api/v1/users/{uid}/groups"))
@@ -24,11 +24,17 @@ class JML:
             if e.status != 404:
                 raise
             assignment = None
-        return {"status": user["status"], "department": user["profile"].get("department"),
+        state = {"status": user["status"], "department": user["profile"].get("department"),
                 "sales_group": any(g["id"] == self.group_id for g in groups),
                 "salesforce_assigned": assignment is not None,
                 "assignment_status": assignment.get("status") if assignment else None,
-                "application_scope": assignment.get("scope") if assignment else None}
+                "application_scope": assignment.get("scope") if assignment else None,
+                "sync_state": assignment.get("syncState") if assignment else None,
+                "linked": bool(assignment and assignment.get("externalId")),
+                "last_sync": assignment.get("lastSync") if assignment else None}
+        if include_link:
+            state["_external_id"] = assignment.get("externalId") if assignment else None
+        return state
 
     def _guard(self, login, apply):
         if not apply:
@@ -51,6 +57,20 @@ class JML:
             "login": login, "firstName": first_name, "lastName": last_name, "email": email,
             "department": "Sales"}})
         return {"result": "staged; activate manually and complete enrollment"}
+
+    def activate(self, login, apply=False, reactivate=False):
+        if not self._guard(login, apply):
+            return {"plan": "send activation email to dedicated lab identity"}
+        u = self.user(login)
+        if u["status"] in ("ACTIVE", "PROVISIONED"):
+            return {"result": "already active or enrollment pending"}
+        if u["status"] != "STAGED" and not (reactivate and u["status"] == "DEPROVISIONED"):
+            raise ValueError("Activation requires STAGED user; DEPROVISIONED requires --reactivate")
+        if u["profile"].get("email", "").lower() != login.lower():
+            raise ValueError("Activation blocked: primary email must match controlled lab login")
+        self.api.request("POST", f"/api/v1/users/{segment(u['id'])}/lifecycle/activate",
+                         params={"sendEmail": "true"})
+        return {"result": "activation initiated; complete enrollment via email"}
 
     def move(self, login, department, apply=False):
         if department not in ("Sales", "Engineering"):

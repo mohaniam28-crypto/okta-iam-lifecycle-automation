@@ -33,7 +33,9 @@ Okta management APIs; the configured Okta connector continues to own Salesforce 
 - Engineering membership was manually managed during Mover testing; fully dynamic Engineering
   assignment is a separate follow-up.
 - Duplicate username is a separate negative case; remediation not confirmed.
-- No live automated API run is claimed. See [lab report](docs/lab-results.md).
+- Live REST API Joiner, Mover and Okta Leaver exercised using Python/PowerShell.
+  Reverse Mover downstream verification remains open. See [live API evidence](docs/live-api-results.md).
+  See [manual lab report](docs/lab-results.md) for the earlier manual run.
 
 ## Run offline tests
 
@@ -70,7 +72,7 @@ Do not use your administrator account.
 # Dry run; no API call
 python -m iam join --login lab-test@example.invalid
 
-# Create staged account, then activate through the Okta admin console / welcome process.
+# Create staged account, then activate via CLI / welcome process.
 python -m iam join --login lab-test@example.invalid --email lab-test@example.invalid --apply
 # Replace the example placeholders with your authorized real test identity.
 
@@ -101,6 +103,47 @@ The verifier checks target account activity and profile, not actual SAML authent
 browser-session revocation. Test both separately with an isolated browser and record outcomes.
 The Engineering check validates only removal of Sales access, not entitlement to Engineering apps.
 For reverse-mover identity continuity, compare the original and restored Salesforce User IDs privately.
+
+## Enhanced guarded lifecycle testing
+
+Run in a dedicated lab with an email and Salesforce username you control.
+Never use an administrator. Clean up any incorrectly created test identity before testing.
+
+```powershell
+# New or existing STAGED dedicated test user (requires matching primary email)
+python -m iam activate --login $env:LAB_TEST_LOGIN --apply
+# For intentionally reactivating a DEPROVISIONED lab user only:
+# python -m iam activate --login $env:LAB_TEST_LOGIN --reactivate --apply
+# Complete the activation email/enrollment before continuing.
+python -m iam wait --login $env:LAB_TEST_LOGIN --expected sales --timeout 900 --report
+```
+
+The wait command checks Okta only, including GROUP scope, assignment status
+(PROVISIONED or ACTIVE), SYNCHRONIZED, nonempty external ID and last-sync time.
+It does not independently prove a Salesforce account's active flag.
+
+With a separate authorized Salesforce read-only API token and instance URL in
+the shell (see .env.example), run independent verification:
+
+```powershell
+python -m iam verify --login $env:LAB_TEST_LOGIN --sf-username $env:LAB_TEST_LOGIN --expected sales --timeout 900 --report
+# Dry-run: no API calls or changes
+python -m iam cycle --login $env:LAB_TEST_LOGIN
+# Live cycle: starts with verified active Sales baseline; ends with deactivation
+python -m iam cycle --login $env:LAB_TEST_LOGIN --sf-username $env:LAB_TEST_LOGIN --timeout 900 --report --apply
+```
+
+Use the real mapped Salesforce username if it differs from Okta login. The
+cycle checks the Sales baseline, Mover, Reverse Mover and Leaver in order.
+It compares the original Salesforce User ID across all stages and verifies
+that Okta links to that same ID when assigned. It stops before the next write
+if verification fails. It intentionally ends with a deactivated lab account.
+No automatic rollback or reactivation after a failed gate; inspect before retrying.
+Timeout is per gate (in-flight bounded API requests may extend wall-clock time).
+Reports in ignored evidence/ contain check results and selected audit events,
+not credentials or account identifiers. Audit events can arrive late; rerun
+events if needed. SSO and live app session termination remain separate checks.
+CI continues to execute only offline tests.
 
 ## Safety and troubleshooting
 
