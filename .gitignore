@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+.pytest_cache/
+.venv/
+evidence/
+*.csv
+*.webp
+*.pem
+*.key
+*.log
