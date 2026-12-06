@@ -36,6 +36,26 @@ class JML:
             state["_external_id"] = assignment.get("externalId") if assignment else None
         return state
 
+    def preflight(self, expected_profile="Standard User"):
+        """Read the persistent app-group configuration, not a user override."""
+        if not isinstance(expected_profile, str) or not expected_profile.strip():
+            raise ValueError("Configure a nonblank expected Salesforce group profile")
+        try:
+            assignment = self.api.request(
+                "GET", f"/api/v1/apps/{segment(self.app_id)}/groups/{segment(self.group_id)}")[0]
+        except ApiError as e:
+            if e.status != 404:
+                raise
+            assignment = None
+        value = ((assignment or {}).get("profile") or {}).get("profile")
+        present = isinstance(value, str) and bool(value.strip())
+        checks = {"group_assignment_exists": assignment is not None,
+                  "group_profile_present": present,
+                  "group_profile_matches": present and value == expected_profile}
+        return {"passed": all(checks.values()), "checks": checks,
+                "message": ("Group profile configuration verified" if all(checks.values())
+                            else "Check Salesforce app group assignment Profile URL before lifecycle writes")}
+
     def _guard(self, login, apply):
         if not apply:
             return False

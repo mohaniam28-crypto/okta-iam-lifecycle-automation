@@ -11,7 +11,7 @@ from .salesforce import user_state
 
 def main():
     p = argparse.ArgumentParser(description="Okta Salesforce lifecycle lab. Writes default to dry run.")
-    p.add_argument("action", choices=["inspect", "join", "move", "leave", "verify", "events", "activate", "wait", "cycle"])
+    p.add_argument("action", choices=["inspect", "join", "move", "leave", "verify", "events", "activate", "wait", "cycle", "preflight"])
     p.add_argument("--login", required=True)
     p.add_argument("--apply", action="store_true")
     p.add_argument("--first-name", default="Lab")
@@ -38,6 +38,12 @@ def main():
     auth = "Bearer " + access if access else "SSWS " + env.get("OKTA_API_TOKEN", "")
     api = Client(env["OKTA_ORG"], auth)
     jml = JML(api, env["SALESFORCE_APP_ID"], env["SALES_GROUP_ID"], env.get("LAB_TEST_LOGIN", ""))
+    expected_profile = env.get("SF_EXPECTED_PROFILE", "Standard User")
+    group_profile = env.get("SF_GROUP_PROFILE") or expected_profile
+    if a.action == "preflight":
+        result = jml.preflight(group_profile)
+        print(json.dumps(result, indent=2))
+        return 0 if result["passed"] else 1
     if a.action == "activate":
         result = jml.activate(a.login, a.apply, a.reactivate)
     elif a.action == "join":
@@ -62,12 +68,14 @@ def main():
             if not a.sf_username:
                 p.error("verify/cycle requires --sf-username")
             sf = Client(env["SF_INSTANCE_URL"], "Bearer " + env["SF_ACCESS_TOKEN"])
-            downstream = lambda: user_state(sf, env["SF_API_VERSION"], a.sf_username, include_id=True)
+            downstream = lambda: user_state(sf, env.get("IAM_SF_API_VERSION") or env.get("SF_API_VERSION", "65.0"), a.sf_username, include_id=True)
         if a.action == "cycle":
             started = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
             result = cycle(jml, a.login, downstream, a.timeout,
-                           env.get("SF_EXPECTED_PROFILE", "Standard User"),
+                           expected_profile, group_profile=group_profile,
                            progress=lambda r: print(f'{r["step"]}: {"PASS" if r["passed"] else "FAIL"}', file=sys.stderr))
+            if not result.get("steps") and result.get("preflight", {}).get("passed") is False:
+                print("preflight: FAIL (no lifecycle writes performed)", file=sys.stderr)
             ended = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
             try:
                 result["audit_events"] = list(jml.events(a.login, started, ended))
@@ -76,7 +84,7 @@ def main():
                 result["audit_collection"] = "unavailable; run events separately"
         else:
             result, _ = poll(jml, a.login, a.expected, downstream,
-                             env.get("SF_EXPECTED_PROFILE", "Standard User"), a.timeout)
+                             expected_profile, a.timeout)
         if a.report:
             folder = Path("evidence")
             folder.mkdir(exist_ok=True)

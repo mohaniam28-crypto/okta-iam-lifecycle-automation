@@ -61,6 +61,7 @@ class VerifyTests(unittest.TestCase):
         class Driver:
             def __init__(self): self.actions = []
             def _guard(self,*args): return True
+            def preflight(self,*args): return {"passed": True}
             def move(self,login,department,apply): self.actions.append(department)
             def leave(self,*args): self.actions.append("leave")
         driver = Driver()
@@ -73,6 +74,7 @@ class VerifyTests(unittest.TestCase):
         class Driver:
             def __init__(self): self.actions = []
             def _guard(self,*args): return True
+            def preflight(self,*args): return {"passed": True}
             def move(self,login,department,apply): self.actions.append(department)
             def leave(self,*args): self.actions.append("leave")
         driver = Driver()

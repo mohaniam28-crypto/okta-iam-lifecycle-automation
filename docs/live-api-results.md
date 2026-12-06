@@ -1,5 +1,7 @@
 # Live API lab evidence — 2026-12-06
 
+## Initial run (before permanent remediation)
+
 Source: operator-provided PowerShell outputs, Python CLI outputs, Okta System
 Log events and Salesforce administration screenshots. Values that identify
 users, tenants, applications and accounts are omitted. This is a personal lab,
@@ -47,7 +49,65 @@ the precise trigger for recovery was not confirmed.
 
 Activation command (email enrollment still user-driven), verification gates,
 Salesforce ID continuity and a sequential Mover/reverse/Leaver cycle with local
-sanitized evidence. They have offline regression tests; the enhanced cycle has
-not yet been run against the live tenant. Salesforce connector provisioning
+sanitized evidence. They were initially validated offline; the subsequent live run is documented below. Salesforce connector provisioning
 is native OAuth-backed API, not a claim of SCIM. OIDC events alone do not prove
 Salesforce SAML SSO; manual federation evidence is separate.
+
+## Successful automated regression after permanent remediation
+
+Operator-provided CLI output dated 2026-12-06 16:07:58 UTC (21:37:58 IST).
+The earlier failed reverse Mover and failed Sales baseline remained valid negative
+results: the app was STAGED / OUT_OF_SYNC, unlinked, and the Salesforce user inactive.
+Okta Tasks explicitly reported a blank profile. Read-only API checks confirmed that
+the group assignment and app-user profile were blank. Salesforce SOQL independently
+resolved Standard User to a valid profile ID, and the Okta app schema confirmed
+that the base attribute `profile` references Salesforce `ProfileId`.
+
+The operator saved Standard User in the Salesforce app group's Profile URL dropdown;
+the group and user assignment APIs subsequently returned Standard User. An existing
+staged assignment did not synchronize immediately; subsequent verification passed.
+The exact retry/recovery action was not captured. The next full cycle did not require
+manual intervention between stages.
+
+| Stage | Result | Okta | Salesforce | Verification seconds |
+|---|---|---|---|---:|
+| Sales baseline | PASS (9/9) | ACTIVE, GROUP, synchronized | Active, Standard User, linked | 3.322 |
+| Mover | PASS (10/10) | ACTIVE, Engineering, unassigned | Inactive, same ID | 3.108 |
+| Reverse Mover | PASS (10/10) | ACTIVE, Sales, GROUP, synchronized | Reactivated, same ID | 2.940 |
+| Leaver | PASS (10/10) | DEPROVISIONED, unassigned | Inactive, same ID | 3.085 |
+
+All 39 reported checks passed (some checks are conditional/not applicable to non-Sales
+states). The four verification durations total 12.455 seconds, not total cycle runtime
+or a production SLA. Salesforce retained its record and profile during deactivation;
+the Engineering user's inactive Salesforce record still showed Sales, as expected
+from the reported state. Leaver retained Sales group membership in Okta but had no app
+assignment and the downstream account was inactive. This is not evidence of removal
+from every group or revocation of every existing session.
+
+### Selected successful audit events (UTC)
+
+| Timestamp | Event |
+|---|---|
+| 16:07:41.993 | user.account.update_profile |
+| 16:07:42.036 | group.user_membership.remove |
+| 16:07:42.089 | application.user_membership.remove |
+| 16:07:44.458 | application.provision.user.deactivate |
+| 16:07:44.475 | application.provision.user.deprovision |
+| 16:07:47.245 | user.account.update_profile |
+| 16:07:47.287 | group.user_membership.add |
+| 16:07:48.123 | application.provision.user.reactivate |
+| 16:07:49.796 | application.provision.user.push_profile |
+| 16:07:54.270 | application.provision.user.deactivate |
+
+Every listed outcome was SUCCESS. Reported audit events are a bounded snapshot;
+other events may arrive later. The cycle began with an existing active identity,
+not a newly created Joiner; initial Joiner evidence is separate above.
+
+### Preventive automation (V3, offline-tested)
+
+Read-only preflight compares the persistent app-group profile with the configured
+expected value before the cycle performs lifecycle writes. Blank, missing and
+unexpected profiles block execution. Salesforce API version normalization accepts
+both the CLI and REST formats; the Python-specific environment variable prevents
+a shared-shell conflict. The new V3 guard has offline tests; it was not part of
+the live V2 regression recorded above.

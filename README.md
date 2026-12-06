@@ -34,7 +34,9 @@ Okta management APIs; the configured Okta connector continues to own Salesforce 
   assignment is a separate follow-up.
 - Duplicate username is a separate negative case; remediation not confirmed.
 - Live REST API Joiner, Mover and Okta Leaver exercised using Python/PowerShell.
-  Reverse Mover downstream verification remains open. See [live API evidence](docs/live-api-results.md).
+  Full guarded Sales baseline → Mover → Reverse Mover → Leaver passed in the live lab,
+  including independent downstream access state and same Salesforce User ID checks.
+  See [live API evidence](docs/live-api-results.md).
   See [manual lab report](docs/lab-results.md) for the earlier manual run.
 
 ## Run offline tests
@@ -50,7 +52,8 @@ Tests are also discoverable by pytest if installed. CI runs only offline tests, 
 1. Separate non-production Okta tenant and dedicated disposable test identity.
 2. Working Salesforce SAML and OAuth provisioning, with Create, Update, Deactivate enabled.
 3. Active Sales rule: `user.department == "Sales"`; Salesforce app assigned to that group.
-   Check valid Salesforce ProfileId mapping to a least-privilege profile, and spare licenses.
+   Configure the app group Profile URL (Standard User in this lab), and check spare licenses.
+   Separate admin assignments from ordinary access groups before changing group attributes.
 4. Provide Okta organization origin, application ID and group ID. Obtain an org authorization
    server access token with appropriate admin roles and permissions. Read scopes:
    `okta.users.read`, `okta.groups.read`, `okta.apps.read`, `okta.logs.read`.
@@ -127,6 +130,8 @@ the shell (see .env.example), run independent verification:
 
 ```powershell
 python -m iam verify --login $env:LAB_TEST_LOGIN --sf-username $env:LAB_TEST_LOGIN --expected sales --timeout 900 --report
+# Read-only persistent configuration check (works even after the lab user has left)
+python -m iam preflight --login $env:LAB_TEST_LOGIN
 # Dry-run: no API calls or changes
 python -m iam cycle --login $env:LAB_TEST_LOGIN
 # Live cycle: starts with verified active Sales baseline; ends with deactivation
@@ -134,7 +139,16 @@ python -m iam cycle --login $env:LAB_TEST_LOGIN --sf-username $env:LAB_TEST_LOGI
 ```
 
 Use the real mapped Salesforce username if it differs from Okta login. The
-cycle checks the Sales baseline, Mover, Reverse Mover and Leaver in order.
+cycle first checks the persistent app-group profile, then the Sales baseline, Mover,
+Reverse Mover and Leaver in order. Preflight fails before lifecycle writes if the
+app group is missing or the configured profile is blank or unexpected.
+This is a configuration check, not proof of provisioning; the independent Salesforce
+verification remains required. Set SF_GROUP_PROFILE only when the exact stored
+group value differs from SF_EXPECTED_PROFILE (for example a reference ID).
+For the observed lab, both are Standard User.
+Use IAM_SF_API_VERSION=65.0 for Python to avoid the Salesforce CLI environment
+variable conflict. Python accepts either 65.0 or v65.0 and normalizes the REST path;
+SF_API_VERSION remains a fallback for existing configurations.
 It compares the original Salesforce User ID across all stages and verifies
 that Okta links to that same ID when assigned. It stops before the next write
 if verification fails. It intentionally ends with a deactivated lab account.

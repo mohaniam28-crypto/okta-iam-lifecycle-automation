@@ -45,7 +45,7 @@ def poll(jml, login, expected, downstream=None, profile="Standard User",
         sleep(min(5, max(0, deadline - clock())))
 
 def cycle(jml, login, downstream, timeout=120, profile="Standard User",
-          verify=poll, progress=lambda _: None):
+          verify=poll, progress=lambda _: None, group_profile=None):
     """Start with active Sales baseline; stop on failed gates. Never auto-reactivate."""
     if downstream is None:
         raise ValueError("Cycle requires independent Salesforce read-only verification")
@@ -61,17 +61,20 @@ def cycle(jml, login, downstream, timeout=120, profile="Standard User",
         if original is None and report["passed"]:
             original = ident
         return report["passed"] and bool(original)
+    preflight = jml.preflight(profile if group_profile is None else group_profile)
+    if not preflight["passed"]:
+        return {"passed": False, "preflight": preflight, "steps": steps}
     try:
         if not check("sales_baseline", "sales"):
-            return {"passed": False, "steps": steps}
+            return {"passed": False, "preflight": preflight, "steps": steps}
         jml.move(login, "Engineering", True)
         if not check("mover", "engineering"):
-            return {"passed": False, "steps": steps}
+            return {"passed": False, "preflight": preflight, "steps": steps}
         jml.move(login, "Sales", True)
         if not check("reverse_mover", "sales"):
-            return {"passed": False, "steps": steps}
+            return {"passed": False, "preflight": preflight, "steps": steps}
         jml.leave(login, True)
-        return {"passed": check("leaver", "leaver"), "steps": steps}
+        return {"passed": check("leaver", "leaver"), "preflight": preflight, "steps": steps}
     except (ValueError, RuntimeError, KeyError) as exc:
-        return {"passed": False, "steps": steps, "error_type": type(exc).__name__,
+        return {"passed": False, "preflight": preflight, "steps": steps, "error_type": type(exc).__name__,
                 "message": "Stopped on API or validation error; inspect state before retrying"}
