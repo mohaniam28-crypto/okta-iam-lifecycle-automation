@@ -10,3 +10,24 @@ evidence/
 *.pem
 *.key
 *.log
+
+# IAM Lab exclusions
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite*
+*.bak
+*.log
+*.pem
+*.key
+*.pfx
+*.p12
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+private/
+raw-evidence/
+*.postman_environment.json
