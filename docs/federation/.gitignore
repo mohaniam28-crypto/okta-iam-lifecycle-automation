@@ -1,0 +1,14 @@
+# Keep raw identity material outside Git.
+*.har
+*.pfx
+*.p12
+*.key
+*.pem
+*.cer
+*.crt
+*.env
+.env*
+*.postman_environment.json
+raw/
+captures/
+private/
