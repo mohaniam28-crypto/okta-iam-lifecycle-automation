@@ -1,9 +1,10 @@
 # Okta multi-IdP federation — hands-on lab
-**Lab date:** 2026-12-19 | **Target repository:** okta-iam-lifecycle-automation | **Type:** personal lab / POC, not production deployment
+**Lab dates:** 2026-12-19 to 2026-12-20 | **Target repository:** okta-iam-lifecycle-automation | **Type:** personal lab / POC, not production deployment
 
-This module documents a central Okta Identity Engine organization brokering inbound Microsoft Entra ID federation (OIDC and SAML), alongside AD delegated authentication and native Okta authenticators. The downstream application uses OIDC. External Okta and Keycloak are planned independent tenants, not completed integrations.
+This module documents a central Okta Identity Engine organization brokering inbound Microsoft Entra ID federation (OIDC and SAML), alongside AD delegated authentication and native Okta authenticators. The downstream application uses OIDC. Keycloak tenant-b inbound OIDC was added and validated on Dec 20, including identical-email identity separation. External Okta remains planned. The Dec 19 documents are historical checkpoints; the [Dec 20 checkpoint](dec20-keycloak-multitenancy.md) supersedes earlier status entries where noted.
 
 ## Contents
+- [Dec 20 Keycloak, multi-tenant identity separation, RCA and architecture alternatives](dec20-keycloak-multitenancy.md)
 - [Architecture and tenant isolation](architecture.md)
 - [OIDC integration and validation](oidc.md)
 - [SAML integration, claims and flows](saml.md)
@@ -24,23 +25,17 @@ This module documents a central Okta Identity Engine organization brokering inbo
 | AD delegated password + Okta Verify, downstream OAuth tokens | Verified after clock correction |
 | FastPass-only authentication while AD agent disconnected | Observed/reported; strict outage correlation not independently established |
 | External IdP authentication during controlled AD outage | Pending |
-| Independent IdPs with identical email / cross-tenant isolation | Pending |
+| Keycloak inbound OIDC, public discovery/JWKS, downstream authentication | Verified from Dec 20 supplied outputs |
+| Independent IdPs with identical email and distinct central identities | Verified from UserInfo responses |
+| JIT activation capacity failure and recovery | Verified from System Log and UserInfo; Bob manually recovered |
+| New Entra user automatic JIT activation | Correlated creation/activation evidence pending |
 | Planned certificate and client-secret rollover | Pending; corrective replacements occurred but are not full rotation tests |
 | Application-level authorization / tenant isolation end-to-end | Pending |
 
 Status vocabulary: **Verified** = supported by provided logs/API/configuration; **Observed** = reported or partial evidence; **Pending** = not demonstrated; **Planned** = design/procedure only. A successful Dashboard session is not automatically proof of upstream federation. All sample IDs and email addresses are placeholders, all JSON/log excerpts are sanitized or reconstructed, never raw exports.
 
-## Installation into the existing repository
-Extract the ZIP outside the repository, review the documents, then copy `docs/federation/` into the existing repository root. Add a link to `docs/federation/README.md` in the project's root README if desired. No code or existing project files are replaced. Repository structure was not inspected; check for path conflicts before copying.
-
-Suggested local review:
-```bash
-git status --short
-git add docs/federation
-git diff --cached --stat
-git diff --cached
-```
-Do not publish until the owner approves. No GitHub commit, push or PR was performed.
+## Repository usage
+This module is maintained in `docs/federation/`. Read the dated checkpoint alongside earlier evidence. Review changes before merging; the lab documentation contains sanitized observations, not exported credentials or deployment automation.
 
 ## Data hygiene
 No credentials, real user addresses, tenant IDs, IP addresses, certificate fingerprints, JWTs, assertion bodies, raw HARs or admin screenshots are included. Keep raw evidence in restricted storage. Revoke/rotate any actual secret or API token exposed during the lab; clear Postman exports and browser captures before sharing. The examples use reserved domains and placeholder IDs. Lab-only settings are not a production security baseline.
