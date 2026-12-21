@@ -3,6 +3,10 @@
 
 This module documents a central Okta Identity Engine organization brokering inbound Microsoft Entra ID federation (OIDC and SAML), alongside AD delegated authentication and native Okta authenticators. The downstream application uses OIDC. External Okta and Keycloak are planned independent tenants, not completed integrations.
 
+## Newer validation report (21 December 2026)
+
+The status table below is a historical snapshot from 19 December. See the [expanded multi-tenancy POC report](multitenancy-pocs/README.md) and [88-case positive/negative test matrix](multitenancy-pocs/test-matrix.csv) for the latest observed results, remaining limitations and scope qualifications.
+
 ## Contents
 - [Architecture and tenant isolation](architecture.md)
 - [OIDC integration and validation](oidc.md)
